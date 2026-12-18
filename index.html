@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#064b5a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="مكتب العميد">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>مراسلات مكتب العميد</title>
+<script src="config.js"></script>
+<style>
+  html,body{margin:0;height:100%;background:#064b5a;font-family:system-ui,"Segoe UI",Tahoma,sans-serif;overflow:hidden}
+  #app{position:fixed;left:0;right:0;bottom:0;top:env(safe-area-inset-top);width:100%;height:calc(100% - env(safe-area-inset-top));border:0;background:#f5f4f0}
+  #splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:linear-gradient(160deg,#0a6e7d,#064b5a 60%,#053843);color:#fff;z-index:5;transition:opacity .35s}
+  #splash img{width:120px;height:120px;border-radius:28px;box-shadow:0 10px 30px rgba(0,0,0,.3)}
+  #splash b{font-size:18px}#splash small{opacity:.8}
+  #splash i{width:28px;height:28px;border:3px solid rgba(255,255,255,.3);border-top-color:#d5b174;border-radius:50%;animation:s 1s linear infinite}
+  @keyframes s{to{transform:rotate(360deg)}}
+  .bar{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:10;background:#fff;color:#202a33;border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.25);
+    padding:14px 16px;display:none;gap:10px;align-items:center;flex-wrap:wrap;border-top:4px solid #b6853a;max-width:560px;margin:0 auto}
+  .bar.on{display:flex}.bar p{margin:0;flex:1 1 200px;font-size:14px;line-height:1.6}
+  .bar button{font:inherit;font-size:14px;border-radius:10px;padding:9px 14px;border:1px solid #d9d5ca;background:#fff;color:#202a33;cursor:pointer}
+  .bar button.pri{background:#0a6e7d;border-color:#0a6e7d;color:#fff;font-weight:700}
+  #msg{position:fixed;left:50%;transform:translateX(-50%);top:calc(14px + env(safe-area-inset-top));background:#202a33;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:20;display:none}
+</style>
+</head>
+<body>
+<div id="splash"><img src="icon-192.png" alt=""><b>منظومة مراسلات مكتب العميد</b><i></i><small id="sp-note"></small></div>
+<iframe id="app" title="منظومة مراسلات مكتب العميد" allow="clipboard-write; fullscreen"></iframe>
+<div class="bar" id="bar-push"><p id="push-txt">فعّل الإشعارات على هذا الجهاز لتصلك المعاملات الجديدة والمتأخرة وطلبات المقابلة فور حدوثها.</p>
+  <button class="pri" id="btn-push">تفعيل الإشعارات</button><button id="btn-push-later">لاحقاً</button></div>
+<div class="bar" id="bar-install"><p id="inst-txt">ثبّت التطبيق على الشاشة الرئيسية ليُفتح بضغطة واحدة.</p>
+  <button class="pri" id="btn-inst">تثبيت</button><button id="btn-inst-later">لاحقاً</button></div>
+<div id="msg"></div>
+<script>
+(function(){
+  var DM = window.DM || {}, $ = function(i){ return document.getElementById(i); };
+  var LS = { get:function(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }, set:function(k,v){ try{ localStorage.setItem(k,v); }catch(e){} } };
+  function msg(t){ var m = $('msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(msg.t); msg.t = setTimeout(function(){ m.style.display = 'none'; }, 4000); }
+  if(!DM.exec){ $('sp-note').textContent = 'ملف الإعداد config.js غير موجود.'; return; }
+  var KEY = LS.get('dm-key');
+  if(!KEY){ var a = new Uint8Array(18); crypto.getRandomValues(a); KEY = Array.prototype.map.call(a, function(b){ return ('0'+b.toString(16)).slice(-2); }).join(''); LS.set('dm-key', KEY); }
+  var standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  var iOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+  /* تحميل المنظومة داخل التطبيق */
+  var q = new URLSearchParams(location.search), open = q.get('open') || '';
+  function load(o){ $('app').src = DM.exec + '?pwa=1' + (o ? '&open=' + encodeURIComponent(o) : ''); }
+  $('app').addEventListener('load', function(){ var s = $('splash'); s.style.opacity = '0'; setTimeout(function(){ s.style.display = 'none'; }, 400); });
+  load(open); if(open) history.replaceState(null, '', location.pathname);
+
+  /* عامل الخدمة: يحفظ واجهة التطبيق ويستقبل الإشعارات */
+  var swReady = canPush || 'serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?k=' + KEY).then(function(){ return navigator.serviceWorker.ready; }) : Promise.reject();
+  swReady.catch(function(){});
+  if('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function(e){ if(e.data && e.data.dm === 'open') load(e.data.open); });
+
+  function u8(b64){ var p = '='.repeat((4 - b64.length % 4) % 4), s = atob((b64 + p).replace(/-/g,'+').replace(/_/g,'/')), o = new Uint8Array(s.length); for(var i=0;i<s.length;i++) o[i] = s.charCodeAt(i); return o; }
+  function post(body){ return fetch(DM.exec, { method:'POST', body: JSON.stringify(body) }).then(function(r){ return r.json(); }).then(function(j){ if(j.err) throw new Error(j.err); return j; }); }
+
+  var link = null;   // { code, u, name } يرسله التطبيق بعد الدخول
+  function subscribe(){
+    return swReady.then(function(reg){
+      return reg.pushManager.getSubscription().then(function(s){
+        if(s && LS.get('dm-vapid') !== DM.vapid) return s.unsubscribe().then(function(){ return null; });
+        return s;
+      }).then(function(s){ return s || reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey: u8(DM.vapid) }); });
+    }).then(function(sub){
+      return post({ op:'sub', code: link.code, key: KEY, sub: sub.toJSON(), ua: navigator.userAgent.slice(0, 160) });
+    }).then(function(j){ LS.set('dm-vapid', DM.vapid); LS.set('dm-u', j.u); return j; });
+  }
+  function enable(){
+    $('bar-push').classList.remove('on');
+    Notification.requestPermission().then(function(p){
+      if(p !== 'granted'){ msg('لم يُسمح بالإشعارات. يمكنك السماح بها من إعدادات المتصفح.'); return; }
+      return subscribe().then(function(){ msg('فُعّلت الإشعارات على هذا الجهاز ✓'); });
+    }).catch(function(e){ msg('تعذّر تفعيل الإشعارات: ' + (e && e.message || e)); });
+  }
+  $('btn-push').onclick = enable;
+  $('btn-push-later').onclick = function(){ $('bar-push').classList.remove('on'); LS.set('dm-later', String(Date.now())); };
+
+  window.addEventListener('message', function(e){
+    if(!/\.googleusercontent\.com$|^https:\/\/script\.google\.com$/.test(e.origin)) return;
+    var d = e.data || {};
+    if(d.dm === 'link' && d.code){
+      link = d;
+      if(!canPush){ return; }
+      if(iOS && !standalone){ return; }   // الآيفون: الإشعارات تعمل بعد التثبيت على الشاشة الرئيسية فقط
+      if(Notification.permission === 'granted'){ subscribe().catch(function(){}); return; }   // تجديد صامت
+      if(Notification.permission === 'denied') return;
+      var later = Number(LS.get('dm-later') || 0);
+      if(Date.now() - later > 3 * 864e5) $('bar-push').classList.add('on');
+    }
+    if(d.dm === 'enablePush'){ if(!canPush) { msg('هذا المتصفح لا يدعم الإشعارات.'); return; } if(iOS && !standalone){ msg('على الآيفون: ثبّت التطبيق أولاً (مشاركة ← إضافة إلى الشاشة الرئيسية) ثم افتحه من أيقونته.'); return; } if(link) enable(); }
+    if(d.dm === 'logout'){ post({ op:'unsub', key: KEY }).catch(function(){}); LS.set('dm-u', ''); }
+  });
+
+  /* التثبيت */
+  var deferred = null;
+  window.addEventListener('beforeinstallprompt', function(e){ e.preventDefault(); deferred = e; if(!standalone && Date.now() - Number(LS.get('dm-inst-later') || 0) > 3 * 864e5) $('bar-install').classList.add('on'); });
+  $('btn-inst').onclick = function(){ $('bar-install').classList.remove('on'); if(deferred){ deferred.prompt(); deferred = null; } };
+  $('btn-inst-later').onclick = function(){ $('bar-install').classList.remove('on'); LS.set('dm-inst-later', String(Date.now())); };
+  if(iOS && !standalone && Date.now() - Number(LS.get('dm-inst-later') || 0) > 3 * 864e5){
+    $('inst-txt').innerHTML = 'لتثبيت التطبيق على الآيفون: اضغط زر <b>المشاركة</b> في Safari ثم <b>«إضافة إلى الشاشة الرئيسية»</b>.'; $('btn-inst').style.display = 'none';
+    setTimeout(function(){ $('bar-install').classList.add('on'); }, 2500);
+  }
+})();
+</script>
+</body>
+</html>
